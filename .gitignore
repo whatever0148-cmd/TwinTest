@@ -1,0 +1,6 @@
+node_modules/
+.firebase/
+local.dev.js
+research/moodboard/*.jpg
+submission/
+HACKATHON.md

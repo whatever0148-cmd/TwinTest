@@ -1,0 +1,6 @@
+{"date":"2026-12-11","page":"spike/index.html","origin":"http://localhost:8792","model":"gemini-3.5-flash-lite (Firebase AI Logic, free tier)","problems":22,"numeric":20,
+ "numeric_verified":19,"numeric_refused":1,"errors":0,"verified_but_original_answer_wrong":0,"unmapped":0,
+ "twins_checked":114,"twins_correct":114,"non_numeric":2,"non_numeric_refused":2,"median_ms":7161,
+ "refused":[{"id":14,"reason":"steps fail for most values inside the stated ranges (thin lens, ranges overlap the focal length)"}],
+ "rate_limit_retries":[20,22],
+ "note":"One run. Each verified problem gets 3 seeds x 2 twins (new numbers, new story), and every twin answer is compared with a formula written by hand in eval/problems.json, within 1.1 percent. The reverse twin is checked by construction. Summary copied from window.RESULT. An earlier run the same day verified 13 of 20 with 78 of 78 twins correct: 7 were refused by a range check that wrongly rejected fixed constants such as g, fixed before this run. The problems were written by the same person who wrote the checks."}

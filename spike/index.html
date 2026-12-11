@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><title>Twin Test: structure benchmark</title>
+<style>body{font:14px system-ui;max-width:900px;margin:24px auto;padding:0 16px}pre{white-space:pre-wrap;background:#f3f3f3;color:#111;padding:10px;font-size:12px}button,select{font:inherit;padding:6px 10px}</style>
+<h1>Twin Test: structure benchmark</h1>
+<p>Sends each problem in eval/problems.json to the model, checks the structure it returns with code, makes twins, and compares every twin answer with an independent formula written by hand.</p>
+<select id="model"><option>gemini-3.5-flash-lite</option><option>gemini-3.5-flash</option></select> <button id="go">Run</button> <button id="copy">Copy result</button> <span id="st"></span><pre id="out"></pre>
+<script type="module">
+import { ai, getGenerativeModel } from '../src/firebase.js';
+import { evaluate } from '../src/expr.js';
+import { ANALYSIS_SCHEMA, ANALYSIS_PROMPT, verify, makeTwins } from '../src/twin.js';
+const st = t => document.getElementById('st').textContent = t;
+const close = (a, b) => Math.abs(a - b) <= 0.011 * Math.max(Math.abs(b), 1e-9);
+document.getElementById('copy').onclick = () => navigator.clipboard.writeText(JSON.stringify(window.RESULT, null, 1)).then(() => st('copied'), e => st('copy failed ' + e.message));
+document.getElementById('go').onclick = async () => { window.RESULT = null; try {
+  const name = document.getElementById('model').value;
+  const model = getGenerativeModel(ai, { model: name, systemInstruction: ANALYSIS_PROMPT, generationConfig: { responseMimeType: 'application/json', responseSchema: ANALYSIS_SCHEMA, temperature: 0 } });
+  const problems = await (await fetch('../eval/problems.json')).json(), rows = [];
+  for (const p of problems) { st('problem ' + p.id);
+    const row = { id: p.id, numeric: !!p.truth }; const t0 = performance.now();
+    // The free tier allows only a few requests per minute: pace the calls and wait out a 429.
+    for (let attempt = 0; attempt < 5 && !row.a; attempt++) {
+      try { const r = await model.generateContent(p.text); row.a = JSON.parse(r.response.text()); row.error = undefined; }
+      catch (e) { row.error = e.message; row.retries = attempt + 1; if (!/429|quota|exhaust/i.test(e.message)) break; st('problem ' + p.id + ': rate limited, waiting'); await new Promise(r => setTimeout(r, 20000)); }
+    }
+    await new Promise(r => setTimeout(r, 4500));
+    if (!row.a) { rows.push(row); continue; }
+    row.ms = Math.round(performance.now() - t0);
+    row.problems = verify(row.a); row.verified = row.problems.length === 0;
+    if (row.verified && p.truth) {
+      // Map my variable names to the model's givens by original value, then check each twin against my formula.
+      const map = {}; for (const [k, v] of Object.entries(p.vars)) { const g = row.a.givens.find(g => close(g.value, v)); if (g) map[k] = g.id; }
+      row.mapped = Object.keys(map).length === Object.keys(p.vars).length;
+      row.base_ok = close(row.a.original_answer, evaluate(p.truth, p.vars));
+      row.twins = 0; row.twins_ok = 0; row.bad = [];
+      if (row.mapped) for (const seed of [1, 2, 3]) for (const tw of makeTwins(row.a, seed).slice(0, 2)) {
+        const want = evaluate(p.truth, Object.fromEntries(Object.entries(map).map(([k, id]) => [k, tw.given[id]])));
+        row.twins++; if (close(tw.answer, want)) row.twins_ok++; else row.bad.push({ kind: tw.kind, got: tw.answer, want, text: tw.text });
+      }
+      row.sample = makeTwins(row.a, 1).map(t => t.kind + ': ' + t.text + ' => ' + t.answer + ' ' + t.unit);
+    }
+    rows.push(row);
+  }
+  const num = rows.filter(r => r.numeric), non = rows.filter(r => !r.numeric);
+  window.RESULT = { date: new Date().toISOString(), model: name, problems: rows.length, numeric: num.length,
+    numeric_verified: num.filter(r => r.verified).length, numeric_refused: num.filter(r => !r.verified && !r.error).length, errors: rows.filter(r => r.error).length,
+    verified_but_original_answer_wrong: num.filter(r => r.verified && !r.base_ok).length, unmapped: num.filter(r => r.verified && !r.mapped).length,
+    twins_checked: num.reduce((n, r) => n + (r.twins || 0), 0), twins_correct: num.reduce((n, r) => n + (r.twins_ok || 0), 0),
+    non_numeric_refused: non.filter(r => !r.verified).length, non_numeric: non.length,
+    median_ms: rows.map(r => r.ms).filter(Boolean).sort((a, b) => a - b)[rows.length >> 1], rows };
+  document.getElementById('out').textContent = JSON.stringify({ ...window.RESULT, rows: rows.map(r => ({ id: r.id, verified: r.verified, problems: r.problems, error: r.error, base_ok: r.base_ok, twins: r.twins_ok + '/' + r.twins, bad: r.bad })) }, null, 1); st('done');
+} catch (e) { window.RESULT = { error: e.message }; st('ERROR ' + e.message); } };
+</script>
